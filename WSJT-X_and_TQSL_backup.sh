@@ -1,9 +1,7 @@
 #!/bin/bash
 
 # ============================================================
-# WSJT-X_and_TQSL_backup.sh
-#
-# WSJT-X and TQSL backup script for macOS. Don Montalvo
+# WSJT-X_and_TQSL_backup.sh for macOS. Don Montalvo
 #
 # Version 1.0 | 2026-11-23 | Initial release.
 # Version 1.1 | 2026-11-27 | Relocate and retain TQSL backup source.

@@ -9,6 +9,7 @@
 # Version 1.1 | 2026-11-27 | Relocate and retain TQSL backup source.
 # Version 1.2 | 2026-11-27 | Automatically refresh TQSL backup.
 # Version 1.3 | 2026-11-27 | Show a visual TQSL startup progress bar.
+# Version 1.4 | 2026-11-27 | Remove automatic temporary-file cleanup.
 # ============================================================
 #
 # This script performs the following tasks:
@@ -29,8 +30,7 @@
 # 7. Restricts archive permissions to protect sensitive data.
 # 8. Verifies the integrity of the ZIP archive.
 # 9. Displays the backup status, archive location and size.
-# 10. Automatically removes temporary working files.
-# 11. Checks the archived TQSL backup and retains the source file.
+# 10. Checks the archived TQSL backup and retains the source file.
 #
 # Permanent backup destination:
 # ~/Desktop/WSJT-X_config/wsjtx_log_backups/YYYY-MM-DD/
@@ -116,11 +116,8 @@ ARCHIVE="$DATE_DIR/WSJT-X_backup_$STAMP.zip"
 # Step 2: Create the dated folder if it doesn't already exist
 mkdir -p "$DATE_DIR"
 
-# Temporary working directory
+# Temporary working directory (retained after script exit)
 TEMP=$(mktemp -d)
-
-# Configure Step 10: Automatic cleanup upon script exit
-trap 'rm -rf "$TEMP"' EXIT
 
 mkdir -p "$TEMP/WSJT-X_Backup/Preferences"
 mkdir -p "$TEMP/WSJT-X_Backup/Application Support"
@@ -233,7 +230,7 @@ echo "Archive: $ARCHIVE"
 echo "Size: $(du -h "$ARCHIVE" | awk '{print $1}')"
 echo ""
 
-# Step 11: Verify the archived TQSL backup against the retained source
+# Step 10: Verify the archived TQSL backup against the retained source
 if [ "$TQSL_INCLUDED" -eq 1 ]; then
     if [ ! -L "$TQSL_BACKUP" ] && \
        [ -O "$TQSL_BACKUP" ] && \
@@ -250,4 +247,3 @@ fi
 echo ""
 
 # End of script
-# Step 10 is automatically executed by the EXIT trap.

@@ -1,13 +1,17 @@
 #!/bin/bash
 
 # ============================================================
-# WSJT-X_and_TQSL_backup.sh for macOS. Don Montalvo
+# WSJT-X_and_TQSL_backup.sh
+#
+# WSJT-X and TQSL backup script for macOS. Don Montalvo
 #
 # Version 1.0 | 2026-11-23 | Initial release.
 # Version 1.1 | 2026-11-27 | Relocate and retain TQSL backup source.
 # Version 1.2 | 2026-11-27 | Automatically refresh TQSL backup.
 # Version 1.3 | 2026-11-27 | Show a visual TQSL startup progress bar.
 # Version 1.4 | 2026-11-27 | Remove automatic temporary-file cleanup.
+# Version 1.5 | 2026-12-02 | Retain the three newest dated TQSL backups.
+# Version 1.6 | 2026-12-02 | Preserve dated TQSL backups and archive newest.
 # ============================================================
 #
 # This script performs the following tasks:
@@ -18,7 +22,7 @@
 # 4. Backs up WSJT-X QSO logs and application data.
 # 5. Deletes old tqslconfig*.tbk files in the backup root,
 #    launches TQSL, gracefully quits it, and waits for a fresh
-#    configuration backup. The backup includes:
+#    configuration backup (plain or timestamped). The backup includes:
 #      - Callsign certificate
 #      - Private key
 #      - Station locations
@@ -29,6 +33,7 @@
 # 8. Verifies the integrity of the ZIP archive.
 # 9. Displays the backup status, archive location and size.
 # 10. Checks the archived TQSL backup and retains the source file.
+# 11. Retains only the three newest dated TQSL backup files.
 #
 # Permanent backup destination:
 # ~/Desktop/WSJT-X_config/wsjtx_log_backups/YYYY-MM-DD/
@@ -60,9 +65,10 @@
 # 3. Save the file as ~/Desktop/WSJT-X_config/wsjtx_log_backups/tqslconfig.tbk.
 #
 # The script refreshes tqslconfig.tbk on every run.
-# Old matching .tbk files in the backup root are deleted before
-# TQSL is launched. The newly created file is retained until
-# the next run. Dated ZIP archives are not deleted.
+# The plain tqslconfig.tbk source is refreshed before TQSL is
+# launched. At the end of the script, only the three newest
+# tqslconfig-*-*-*-*.tbk files are retained. Dated ZIP archives
+# and the plain tqslconfig.tbk source are not deleted.
 # If automatic backup fails, check TQSL preferences and rerun.
 #
 # ------------------------------------------------------------
@@ -145,17 +151,18 @@ fi
 
 # Step 5: Refresh and back up TQSL configuration
 TQSL_BACKUP="$DEST/tqslconfig.tbk"
+TQSL_DATED_BACKUP=""
 TQSL_INCLUDED=0
 
-# Do not remove old backup files while TQSL is running.
+# Do not remove old dated backups while TQSL is running.
 if pgrep -ix tqsl >/dev/null; then
     echo "ERROR: TQSL is still running. Quit it and rerun the script." >&2
     exit 1
 fi
 
-# Delete only matching files in the backup root, not dated ZIPs.
-echo "Removing previous TQSL configuration backup files..."
-rm -f -- "$DEST"/tqslconfig*.tbk
+# Remove only the plain backup source. Preserve all timestamped backups.
+echo "Removing the previous plain TQSL configuration backup..."
+rm -f -- "$TQSL_BACKUP"
 
 echo "Launching TQSL to create a fresh configuration backup..."
 open -a tqsl
@@ -175,8 +182,14 @@ osascript -e 'tell application "tqsl" to quit'
 
 # Allow up to 60 seconds for TQSL to finish writing and exit.
 for ((WAIT=0; WAIT<60; WAIT++)); do
-    if ! pgrep -ix tqsl >/dev/null && [ -s "$TQSL_BACKUP" ]; then
-        break
+    if ! pgrep -ix tqsl >/dev/null; then
+        # TQSL may create a timestamped file rather than tqslconfig.tbk.
+        if compgen -G "$DEST/tqslconfig-*.tbk" >/dev/null; then
+            break
+        fi
+        if [ -s "$TQSL_BACKUP" ]; then
+            break
+        fi
     fi
     sleep 1
 done
@@ -186,15 +199,34 @@ if pgrep -ix tqsl >/dev/null; then
     exit 1
 fi
 
-if [ -f "$TQSL_BACKUP" ] && \
-   [ ! -L "$TQSL_BACKUP" ] && \
-   [ -O "$TQSL_BACKUP" ] && \
-   [ -s "$TQSL_BACKUP" ]; then
-    chmod 600 "$TQSL_BACKUP"
+# Prefer the newest timestamped backup created by TQSL.
+for FILE in "$DEST"/tqslconfig-*.tbk; do
+    if [ -f "$FILE" ]; then
+        if [ -z "$TQSL_DATED_BACKUP" ] || \
+           [ "$(stat -f '%m' "$FILE")" -gt "$(stat -f '%m' "$TQSL_DATED_BACKUP")" ]; then
+            TQSL_DATED_BACKUP="$FILE"
+        fi
+    fi
+done
+
+# Use the dated backup if present; otherwise use the plain backup source.
+if [ -n "$TQSL_DATED_BACKUP" ]; then
+    TQSL_SOURCE="$TQSL_DATED_BACKUP"
+elif [ -f "$TQSL_BACKUP" ]; then
+    TQSL_SOURCE="$TQSL_BACKUP"
+else
+    TQSL_SOURCE=""
+fi
+
+if [ -n "$TQSL_SOURCE" ] && \
+   [ ! -L "$TQSL_SOURCE" ] && \
+   [ -O "$TQSL_SOURCE" ] && \
+   [ -s "$TQSL_SOURCE" ]; then
+    chmod 600 "$TQSL_SOURCE"
     mkdir -p "$TEMP/WSJT-X_Backup/TQSL"
-    cp -p "$TQSL_BACKUP" "$TEMP/WSJT-X_Backup/TQSL/"
+    cp -p "$TQSL_SOURCE" "$TEMP/WSJT-X_Backup/TQSL/"
     TQSL_INCLUDED=1
-    echo "TQSL backup included."
+    echo "TQSL backup included: $(basename "$TQSL_SOURCE")"
 else
     echo "ERROR: Fresh TQSL backup file missing, empty or unsafe." >&2
     echo "Check TQSL automatic backup preferences and rerun." >&2
@@ -230,11 +262,11 @@ echo ""
 
 # Step 10: Verify the archived TQSL backup against the retained source
 if [ "$TQSL_INCLUDED" -eq 1 ]; then
-    if [ ! -L "$TQSL_BACKUP" ] && \
-       [ -O "$TQSL_BACKUP" ] && \
-       unzip -p "$ARCHIVE" \
-        "WSJT-X_Backup/TQSL/tqslconfig.tbk" \
-        | cmp -s - "$TQSL_BACKUP"; then
+    TQSL_ARCHIVE_ENTRY="WSJT-X_Backup/TQSL/$(basename "$TQSL_SOURCE")"
+    if [ ! -L "$TQSL_SOURCE" ] && \
+       [ -O "$TQSL_SOURCE" ] && \
+       unzip -p "$ARCHIVE" "$TQSL_ARCHIVE_ENTRY" \
+        | cmp -s - "$TQSL_SOURCE"; then
         echo "TQSL backup verified. Source file retained."
     else
         echo "WARNING: TQSL verification failed."
@@ -243,5 +275,37 @@ if [ "$TQSL_INCLUDED" -eq 1 ]; then
 fi
 
 echo ""
+
+# Step 11: Retain only the three newest dated TQSL backup files
+echo "Retaining the three newest dated TQSL configuration backups..."
+
+BACKUP_LIST=$(mktemp)
+for FILE in "$DEST"/tqslconfig-*.tbk; do
+    if [ -f "$FILE" ]; then
+        printf '%s\t%s\n' "$(stat -f '%m' "$FILE")" "$FILE" >> "$BACKUP_LIST"
+    fi
+done
+
+if [ -s "$BACKUP_LIST" ]; then
+    sort -rn "$BACKUP_LIST" | tail -n +4 | cut -f 2- |
+    while IFS= read -r OLD_FILE; do
+        if [ -n "$OLD_FILE" ]; then
+            echo "Deleting older backup: $OLD_FILE"
+            rm -f -- "$OLD_FILE"
+        fi
+    done
+
+    echo "Remaining dated TQSL backups:"
+    for FILE in "$DEST"/tqslconfig-*.tbk; do
+        if [ -f "$FILE" ]; then
+            echo "  $(basename "$FILE")"
+        fi
+    done
+else
+    echo "No dated TQSL configuration backups matched the filename pattern."
+fi
+
+rm -f "$BACKUP_LIST"
+echo "TQSL backup retention complete."
 
 # End of script
